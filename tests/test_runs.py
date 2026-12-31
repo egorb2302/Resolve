@@ -210,6 +210,9 @@ def test_retries_and_rollback(client: TestClient) -> None:
         failed = client.post(path + "/continue", headers=h).json()
         assert tool.call_count == 3
     assert failed["status"] == "failed" and failed["outcome"] == "unavailable"
+    measured = client.get(path + "/trace", headers=h).json()
+    assert measured["graph_ms"] >= 30
+    assert [s["step_elapsed_ms"] for s in measured["steps"][-2:]] == [0, 0]
     assert failed["last_good_checkpoint"] == paused["last_good_checkpoint"]
     assert [event["attempt"] for event in failed["events"][1:]] == [1, 2, 3]
     assert client.post(path + "/continue", headers=h).json() == failed

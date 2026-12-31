@@ -24,7 +24,7 @@ export type Session={accounts:Profile[],role:string,account_id:string}
 export type Desk={rows:CaseRow[],session:Session,cursor:number,scope:string}
 export type Draft={payload_hash:string,review_reasons:string[],payload:{fields:Record<string,string>,action_type:string,reply:string,knowledge?:{status:string}},status:string}
 export type Approval={id:string,revision:number,status:string,payload_hash:string,draft:Draft|null,events:{kind:string,reason:string|null}[],action:{state:string,external_id:string|null}|null,verification:{reference:string,status:string}|null,available_until:string}
-export type Detail={analysis:Analysis|null,state:string,approval:Approval|null,question:{body:string}|null,messages:{id:string,original:string,attachments:{id:string,filename:string,normalized:string,media_type:string,parse_status:string}[]}[],revisions:{revision:number,result:Analysis,created_at:string}[]}
+export type Detail={run_id:string|null,analysis:Analysis|null,state:string,approval:Approval|null,question:{body:string}|null,messages:{id:string,original:string,attachments:{id:string,filename:string,normalized:string,media_type:string,parse_status:string}[]}[],revisions:{revision:number,result:Analysis,created_at:string}[]}
 export type Crm={id:string,reference:string,summary:string,kind:string,amount:string|null,currency:string|null}
 export const label=(s:string)=>s.replaceAll('_',' ').replace(/^./,x=>x.toUpperCase())
 export function show(r:CaseRow):CaseRow{

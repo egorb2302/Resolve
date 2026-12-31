@@ -1,7 +1,9 @@
 import argparse
 import asyncio
 import json
+import math
 import re
+from decimal import Decimal
 from importlib import import_module
 from time import monotonic
 from typing import Literal
@@ -71,6 +73,36 @@ class Suggestion(BaseModel):
     action: ActionSuggestion | None = None
 
 
+class Tariff(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    revision: str = "local-1"
+    input_per_million: Decimal
+    output_per_million: Decimal
+
+    def model_post_init(self, context: object) -> None:
+        if min(self.input_per_million, self.output_per_million) < 0:
+            raise ValueError("Negative rate")
+
+    def price(self, inputs: int, outputs: int) -> Decimal:
+        return (inputs * self.input_per_million + outputs * self.output_per_million) / 1_000_000
+
+
+class Budget(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    calls: int = 2
+    usd: Decimal | None = None
+    input_cap: int = 32768
+    output_cap: int = 800
+
+    def model_post_init(self, context: object) -> None:
+        if (
+            not 0 <= self.calls <= 2
+            or min(self.input_cap, self.output_cap) < 1
+            or (self.usd is not None and self.usd < 0)
+        ):
+            raise ValueError("Invalid budget")
+
+
 class Attempt(BaseModel):
     provider: Literal["recording", "ollama"]
     model_id: str
@@ -80,6 +112,7 @@ class Attempt(BaseModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     cost_estimate: str | None = None
+    tariff_revision: str | None = None
     outcome: Literal["invalid", "verified", "unavailable", "timeout"]
 
 
@@ -87,6 +120,7 @@ class Comparison(BaseModel):
     simulated: bool
     attempts: list[Attempt]
     suggestion: Suggestion | None = None
+    stopped_by: Literal["calls", "deadline", "price_unknown", "cost", "tokens"] | None = None
 
 
 PROMPT = ChatPromptTemplate.from_messages(
@@ -124,6 +158,9 @@ def validate(content: object, rules: Result) -> Suggestion | None:
     return parsed
 
 
+DEFAULT_BUDGET = Budget()
+
+
 async def compare(
     text: str,
     rules: Result,
@@ -132,18 +169,45 @@ async def compare(
     *,
     simulated: bool,
     seconds: float = 15,
+    budget: Budget = DEFAULT_BUDGET,
+    tariff: Tariff | None = None,
 ) -> Comparison:
     result = Comparison(simulated=simulated, attempts=[])
+    if not math.isfinite(seconds) or seconds <= 0:
+        result.stopped_by = "deadline"
+        return result
     deadline = monotonic() + seconds
     chain = PROMPT | chat
+    spent = Decimal(0)
     for attempt in range(2):
+        if attempt >= budget.calls:
+            result.stopped_by = "calls"
+            break
+        if not simulated and budget.usd is not None:
+            if not tariff:
+                result.stopped_by = "price_unknown"
+                break
+            if spent + tariff.price(budget.input_cap, budget.output_cap) > budget.usd:
+                result.stopped_by = "cost"
+                break
+        inputs = {
+            "schema": json.dumps(Suggestion.model_json_schema()),
+            "retry": "Recheck facts, exact quotes and JSON." if attempt else "",
+            "text": text,
+        }
+        rendered = PROMPT.format(**inputs)
+        if len(rendered.encode("utf-8")) + 128 > budget.input_cap:
+            result.stopped_by = "tokens"
+            break
         start = monotonic()
         if start >= deadline:
+            result.stopped_by = "deadline"
             break
         entry = Attempt(
             provider="recording" if simulated else "ollama",
             model_id=model_id,
             cost_estimate="0" if simulated else None,
+            tariff_revision="demo-zero" if simulated else tariff.revision if tariff else None,
             latency_ms=0,
             outcome="invalid",
         )
@@ -151,15 +215,10 @@ async def compare(
         try:
             with tracing_context(enabled=False, parent=False):
                 async with asyncio.timeout_at(asyncio.get_running_loop().time() + deadline - start):
-                    reply = await chain.ainvoke(
-                        {
-                            "schema": json.dumps(Suggestion.model_json_schema()),
-                            "retry": "Recheck facts, exact quotes and JSON." if attempt else "",
-                            "text": text,
-                        }
-                    )
+                    reply = await chain.ainvoke(inputs)
         except TimeoutError:
             entry.outcome = "timeout"
+            result.stopped_by = "deadline"
             break
         except Exception:
             entry.outcome = "unavailable"
@@ -169,6 +228,22 @@ async def compare(
         if isinstance(reply, AIMessage) and reply.usage_metadata:
             entry.input_tokens = reply.usage_metadata["input_tokens"]
             entry.output_tokens = reply.usage_metadata["output_tokens"]
+            if min(entry.input_tokens, entry.output_tokens) < 0:
+                result.stopped_by = "tokens"
+                break
+            if tariff and not simulated:
+                cost = tariff.price(entry.input_tokens, entry.output_tokens)
+                spent += cost
+                entry.cost_estimate = format(cost, "f")
+            if entry.input_tokens > budget.input_cap or entry.output_tokens > budget.output_cap:
+                result.stopped_by = "tokens"
+                break
+        elif not simulated and budget.usd is not None:
+            result.stopped_by = "price_unknown"
+            break
+        if monotonic() >= deadline:
+            result.stopped_by = "deadline"
+            break
         suggestion = validate(reply.content, rules)
         if suggestion:
             entry.outcome = "verified"
@@ -202,7 +277,7 @@ def replay(sources: list[Source], rules: Result) -> Comparison | None:
     return asyncio.run(compare(text, rules, chat, "demo-1", simulated=True))
 
 
-async def run_local(name: str) -> None:
+async def run_local(name: str, budget: Budget, tariff: Tariff | None, seconds: float) -> None:
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,80}", name) or "cloud" in name.lower():
         raise ValueError("Choose an installed local model")
     chat = import_module("langchain_ollama").ChatOllama(
@@ -210,16 +285,34 @@ async def run_local(name: str) -> None:
         base_url="http://127.0.0.1:11434",
         format="json",
         temperature=0,
-        num_predict=800,
+        num_predict=budget.output_cap,
+        num_ctx=budget.input_cap,
         client_kwargs={"trust_env": False, "timeout": 15, "follow_redirects": False},
     )
     for text in RECORDINGS:
         rules = classify([Source(uuid4(), "message", text)])
-        result = await compare(text, rules, chat, name, simulated=False)
-        print(result.model_dump_json())
+        result = await compare(
+            text, rules, chat, name, simulated=False, budget=budget, tariff=tariff, seconds=seconds
+        )
+        print(result.model_dump_json(exclude={"suggestion"}))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--local", required=True)
-    asyncio.run(run_local(parser.parse_args().local))
+    parser.add_argument("--calls", type=int, default=2)
+    parser.add_argument("--seconds", type=float, default=15)
+    parser.add_argument("--max-usd", type=Decimal)
+    parser.add_argument("--input-rate", type=Decimal)
+    parser.add_argument("--output-rate", type=Decimal)
+    args = parser.parse_args()
+    if (args.input_rate is None) != (args.output_rate is None):
+        parser.error("Provide both USD rates per million tokens")
+    pricing = (
+        Tariff(input_per_million=args.input_rate, output_per_million=args.output_rate)
+        if args.input_rate is not None
+        else None
+    )
+    asyncio.run(
+        run_local(args.local, Budget(calls=args.calls, usd=args.max_usd), pricing, args.seconds)
+    )

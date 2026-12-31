@@ -258,6 +258,7 @@ steps = Table(
     Column("node", sa.Text, nullable=False),
     Column("attempt", sa.Integer, nullable=False),
     Column("duration_ms", sa.Integer, nullable=False),
+    Column("step_elapsed_ms", sa.Integer),
     Column("outcome", sa.Text, nullable=False),
     Column("checkpoint_id", sa.Text),
     Column("knowledge", sa.JSON),

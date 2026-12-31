@@ -36,7 +36,14 @@ def trace(found: Record) -> Record:
     }
 
 
-def search_kb(conn: sa.Connection, actor: Principal, case_id: UUID, result: Record) -> Record:
+def search_kb(
+    conn: sa.Connection,
+    actor: Principal,
+    case_id: UUID,
+    result: Record,
+    *,
+    ranked: list[str] | None = None,
+) -> Record:
     c, t, g = db.cases.c, db.teams.c, db.grants.c
     org = actor.organization_id
     allowed = (
@@ -108,6 +115,8 @@ def search_kb(conn: sa.Connection, actor: Principal, case_id: UUID, result: Reco
         .order_by(rank.desc(), editions.c.code, b.position)
         .limit(5)
     ).all()
+    if ranked is not None:
+        ranked.extend(row.code for row in hits)
     if not hits:
         return {"status": "manual_review"}
     if any(row.publications > 1 for row in hits) or len({row.code for row in hits}) > 1:

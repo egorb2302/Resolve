@@ -18,7 +18,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response, StreamingResponse
 from starlette.staticfiles import StaticFiles
 
-from resolve import analysis, approvals, db, demo, desk, edits, intake, proposals, runs
+from resolve import analysis, approvals, db, demo, desk, edits, intake, proposals, runs, telemetry
 from resolve.demo import Principal, scoped
 from resolve.states import INBOX, CaseState, Role
 from resolve.uploads import Payload, read_payload
@@ -62,10 +62,11 @@ def live() -> Record:
 
 @router.get("/health/ready")
 def ready(conn: Conn) -> Record:
-    if conn.scalar(sa.text("select version_num from alembic_version")) != "0010":
+    if conn.scalar(sa.text("select version_num from alembic_version")) != "0011":
         raise HTTPException(503, "Schema unavailable")
     conn.execute(sa.select(db.sessions.c.organization_id).limit(0))
     conn.execute(sa.select(db.desk_events.c.id).limit(0))
+    conn.execute(sa.select(db.steps.c.step_elapsed_ms).limit(0))
     conn.execute(sa.text("SELECT thread_id FROM resolve_graph.checkpoints LIMIT 0"))
     conn.execute(sa.text("SELECT thread_id FROM resolve_approval.checkpoints LIMIT 0"))
     return {"ready": True}
@@ -351,6 +352,21 @@ def start_run(
         expected_revision=expected_revision,
         pause_after_route=pause_after_route,
     )
+
+
+@router.get("/runs/{run_id}/trace")
+def execution(run_id: UUID, conn: Conn, actor: Actor) -> Record:
+    return telemetry.trace(conn, actor, run_id)
+
+
+@router.get("/traces/{trace_id}")
+def trace_by_id(trace_id: UUID, conn: Conn, actor: Actor) -> Record:
+    return telemetry.by_id(conn, actor, trace_id)
+
+
+@router.get("/metrics")
+def metrics(conn: Conn, actor: Actor) -> Record:
+    return telemetry.report(conn, actor)
 
 
 @router.get("/runs/{run_id}")

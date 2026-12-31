@@ -46,6 +46,7 @@ def view(conn: sa.Connection, actor: Principal, run_id: UUID) -> Record:
             s.outcome,
             s.attempt,
             s.duration_ms,
+            s.step_elapsed_ms,
             s.checkpoint_id,
             s.created_at,
             s.knowledge,
@@ -107,6 +108,7 @@ def step(conn: sa.Connection, actor: Principal, run: Record, retry_step: int | N
         raise HTTPException(409, "Step limit reached")
     search = None
     search_ms = 0
+    started = monotonic()
     with conn.begin_nested() as transaction:
         if run["next_node"] == "support" and run["graph_version"] == "triage-1":
             run = dict(run, graph_version=graph.VERSION)
@@ -120,6 +122,7 @@ def step(conn: sa.Connection, actor: Principal, run: Record, retry_step: int | N
         progress = graph.advance(conn, run, run["result"])
         if progress.status == "failed":
             transaction.rollback()
+    elapsed = round(1000 * (monotonic() - started))
     org, run_id = run["organization_id"], run["id"]
     s = db.steps.c
     sequence = (
@@ -138,6 +141,7 @@ def step(conn: sa.Connection, actor: Principal, run: Record, retry_step: int | N
                 node=event.node,
                 attempt=event.attempt,
                 duration_ms=event.duration_ms + (search_ms if i == 1 else 0),
+                step_elapsed_ms=elapsed if i == 1 else 0,
                 knowledge=search if event.outcome != "unavailable" else None,
                 outcome=event.outcome,
                 checkpoint_id=progress.checkpoint if event.outcome != "unavailable" else None,

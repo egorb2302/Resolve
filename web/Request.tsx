@@ -23,6 +23,34 @@ function FileView({path,name,pdf,run}:{path:string,name:string,pdf:boolean,run:R
 function Facts({values}:{values:Record<string,string>}){
  return <dl>{Object.entries(values).map(([k,v])=><div style={{display:'contents'}} key={k}><dt>{label(k)}</dt><dd>{v}</dd></div>)}</dl>
 }
+type Trace={
+ trace_id:string,graph_version:string,cost_usd:string|null,graph_ms:number,model_ms:number,approval_wait_ms:number,
+ steps:{sequence:number,node:string,attempt:number,outcome:string,duration_ms:number,search?:string}[],
+ attempts:{provider:string,model_id:string,outcome:string,latency_ms:number}[]
+}
+function Execution({id,status}:{id:string,status?:string}){
+ const [open,setOpen]=useState(false)
+ const [retry,setRetry]=useState(0)
+ const [data,setData]=useState<Trace>()
+ const [failed,setFailed]=useState(false)
+ useEffect(()=>{
+  if(!open)return
+  let active=true
+  setFailed(false)
+  api<Trace>('runs/'+id+'/trace').then(t=>{if(active)setData(t)}).catch(()=>{if(active)setFailed(true)})
+  return ()=>{active=false}
+ },[id,open,retry,status])
+ return <details onToggle={e=>setOpen(e.currentTarget.open)}>
+  <summary><Icon name="next"/>Execution</summary>
+  {failed?<p role="alert">Trace unavailable</p>:data?<div className="card">
+   <strong>Demo · {data.graph_version}</strong>
+   <Facts values={{graph:data.graph_ms+' ms',model:data.model_ms+' ms',approval_wait:(data.approval_wait_ms/1000).toFixed(1)+' s',model_cost:data.cost_usd===null?'Unknown':'$'+data.cost_usd,trace_id:data.trace_id}}/>
+   {data.attempts.map((a,i)=><p key={i}>{a.provider} · {a.model_id} · {a.outcome} · {a.latency_ms} ms</p>)}
+   {data.steps.map(step=><p key={step.sequence}>{label(step.node)} · {label(step.outcome)} · {step.duration_ms} ms{step.attempt>1?' · Attempt '+step.attempt:''}{step.search?' · KB '+step.search:''}</p>)}
+  </div>:<p>Loading trace…</p>}
+  <button className="plain" onClick={()=>setRetry(x=>x+1)}>Refresh trace</button>
+ </details>
+}
 export function Request({row:r,d,s,run,page}:Props){
  const a=d.analysis,rev=a?.revision||0,base='cases/'+r.id+'/',first=r.sender.split(' ')[0]
  const p=d.approval?.revision===rev&&d.approval.status!=='superseded'?d.approval:null
@@ -126,5 +154,6 @@ export function Request({row:r,d,s,run,page}:Props){
  <dl className="facts">{a.fields.map(f=><div key={f.field} style={{display:'contents'}}><dt>{label(f.field)}</dt><dd>{f.edited_by?<span>{f.value} · Operator edit</span>:<button className="plain" onClick={()=>setEvidence(f)}>{f.value}</button>}</dd></div>)}</dl>
  {!p&&!d.question&&!reviewer&&<button onClick={()=>start()}>Edit fields</button>}</details>}
  <details><summary><Icon name="next"/>Revision history ({d.revisions.length})</summary>{d.revisions.map(x=><div className="card" key={x.revision}>Revision {x.revision} · {x.result.edited_by?'Operator':'Analysis'}<Facts values={fields(x.result.fields)}/></div>)}</details>
+ {d.run_id&&<Execution key={d.run_id} id={d.run_id} status={p?.status}/>}
  </article><section className="panel">{decision()}</section></div></>
 }
