@@ -62,7 +62,7 @@ def live() -> Record:
 
 @router.get("/health/ready")
 def ready(conn: Conn) -> Record:
-    if conn.scalar(sa.text("select version_num from alembic_version")) != "0012":
+    if conn.scalar(sa.text("select version_num from alembic_version")) != "0013":
         raise HTTPException(503, "Schema unavailable")
     conn.execute(sa.select(db.sessions.c.organization_id).limit(0))
     conn.execute(sa.select(db.desk_events.c.id).limit(0))

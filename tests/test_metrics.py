@@ -1,8 +1,11 @@
 import asyncio
 from decimal import Decimal
+from importlib import import_module
 from uuid import uuid4
 
 import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
@@ -185,6 +188,17 @@ def test_transfer_does_not_grant_old_approval(client: TestClient) -> None:
     report = client.get("metrics", headers=h).json()
     assert report["decided"] == 0 and report["approval_wait_p95_ms"] is None
     assert report["runs"] == 0 and report["first_pass_rate"] is None
+
+
+def test_legacy_current_scope(client: TestClient, engine: sa.Engine) -> None:
+    h, paths = operator(client)
+    switch(client, h, "Денис")
+    with engine.begin() as conn:
+        key = paths[1].split("/")[1]
+        conn.execute(db.analyses.update().where(db.analyses.c.case_id == key).values(team_id=None))
+        with Operations.context(MigrationContext.configure(conn)):
+            import_module("migrations.versions.0013_current_scope").upgrade()
+    assert client.post(paths[1], headers=h).is_success
 
 
 def test_transfer_before_draft(client: TestClient) -> None:
