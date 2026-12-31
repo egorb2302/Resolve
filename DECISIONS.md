@@ -1,5 +1,13 @@
 # Resolve · engineering log
 
+## R10 · 2027-01-01
+
+D38. Retain the graph run UUID and trace ID. The scoped trace API projects operational fields from PostgreSQL, including source IDs, tool status, timings and cost. No new external collector or personal-content log. Execution in the English desk opens after graph preparation. Existing session expiry and deletion cover the run and its steps. Migration 0011 records elapsed milliseconds once per step including backoff. Older events have no such measurement and use legacy attempt durations. Machine time covers graph steps and associated model attempts, excluding queue delay, intake, delivery and approval. Approval wait is capped at expiry.
+
+D39. Local model comparisons reserve worst-case cost per example before each attempt. Rates are user-supplied USD per million input and output tokens. Missing pricing or missing usage remains unknown, and a monetary ceiling blocks continuing on unknown cost. The formatted prompt byte count plus 128 is a conservative input check. Ollama context and output options bound the local adapter. No paid integration. The dashboard aggregates all visible analysis costs divided by distinct completed cases, with null for no successes or unknown price. First-pass approval uses the first submitted draft of each case with a human decision, even if an earlier field edit advanced its revision.
+
+D40. Keep the 16 development labels, three synthetic recording fixtures and four knowledge searches separate. Do not infer model performance from replay checks. Report escalation precision and recall alongside macro-F1. See [R10 evidence](learning/R10/review.md). Reserve independent holdout work for R11.
+
 ## R09 integration · 2027-01-01
 
 D35. Serve the React and TypeScript build at /desk/ on the existing FastAPI origin. Keep the older intake at / with a separate session. The operator desk starts Iris in a disposable English workspace with five synthetic cases. The final session key uses en.v2 so pre-release Russian drafts and KB editions stay untouched in their original expiring sessions. Approval decisions are bound to one revision and payload hash. Only the local CRM receives work. No external email or live model.
