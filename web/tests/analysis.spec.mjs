@@ -1,0 +1,31 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [1440, 375, 320]) {
+  test('Разбор с уточнением года, ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    const button = name => page.getByRole('button', { name, exact: true })
+    await button('Войти как оператор').click()
+    await button('Разобрать R-101').click()
+    await expect(page.getByText('Нужно уточнить · год')).toBeVisible()
+    await expect(page.getByText('Сообщение · «800 тысяч рублей»')).toBeVisible()
+    await expect(page.getByText(/Симуляция LangChain/)).toBeVisible()
+    await page.reload()
+    await expect(page.getByText(/Разбор № 1/)).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await button('Разобрать R-102').click()
+    await expect(page.getByText('Нужно уточнить · версия')).toBeVisible()
+    await button('Разобрать R-103').click()
+    await expect(page.getByText('Сумма · 12540.70')).toBeVisible()
+    await button('Вернуться к Анне').click()
+    await expect(page.getByText(/Симуляция LangChain/)).toHaveCount(0)
+    await page.getByText('Нужно уточнение').click()
+    await page.getByLabel('Сообщение').fill('Март 2027 года')
+    await button('Отправить ответ').click()
+    await button('Войти как оператор').click()
+    await button('Разобрать R-101').click()
+    await expect(page.getByText('Сообщение · «2027»')).toBeVisible()
+    await expect(page.getByText('Разбор № 2 · Только правила')).toBeVisible()
+    await expect(page.getByText('Обязательные поля заполнены')).toBeVisible()
+  })
+}

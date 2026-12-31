@@ -1,0 +1,90 @@
+name: resolve-personal
+x-postgres: &postgres
+  image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U resolve -d $$POSTGRES_DB"]
+    interval: 2s
+    timeout: 3s
+    retries: 20
+
+x-redis: &redis
+  image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  command: ["redis-server", "--save", "", "--appendonly", "no"]
+  healthcheck:
+    test: ["CMD", "redis-cli", "ping"]
+    interval: 2s
+    timeout: 3s
+    retries: 20
+
+x-consumer: &consumer
+  image: resolve-personal-api
+  pull_policy: never
+  restart: unless-stopped
+  environment:
+    RESOLVE_DATABASE_URL: postgresql+psycopg://resolve:local-demo@db/resolve
+    RESOLVE_BROKER_URL: redis://broker:6379/0
+  depends_on:
+    api:
+      condition: service_healthy
+    broker:
+      condition: service_healthy
+
+services:
+  broker:
+    <<: *redis
+  worker:
+    <<: *consumer
+    command: ["celery", "-A", "resolve.worker:app", "worker", "--pool=solo", "--concurrency=1", "--without-gossip", "--without-mingle", "--without-heartbeat", "--loglevel=WARNING"]
+  relay:
+    <<: *consumer
+    command: ["python", "-m", "resolve.worker"]
+  db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: resolve
+      POSTGRES_PASSWORD: local-demo
+      POSTGRES_DB: resolve
+    volumes:
+      - data:/var/lib/postgresql
+  api:
+    build: .
+    image: resolve-personal-api
+    environment:
+      RESOLVE_DATABASE_URL: postgresql+psycopg://resolve:local-demo@db/resolve
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3720:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready')"]
+      interval: 4s
+      timeout: 6s
+      retries: 12
+  test-broker:
+    <<: *redis
+    profiles: [test]
+  test-db:
+    <<: *postgres
+    profiles: [test]
+    tmpfs:
+      - /var/lib/postgresql
+    environment:
+      POSTGRES_USER: resolve
+      POSTGRES_PASSWORD: local-test
+      POSTGRES_DB: resolve_test
+  test:
+    profiles: [test]
+    build:
+      context: .
+      target: checks
+    depends_on:
+      test-db:
+        condition: service_healthy
+      test-broker:
+        condition: service_healthy
+    environment:
+      RESOLVE_DATABASE_URL: postgresql+psycopg://resolve:local-test@test-db/resolve_test
+      RESOLVE_BROKER_URL: redis://test-broker:6379/0
+volumes:
+  data:

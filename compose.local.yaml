@@ -1,0 +1,17 @@
+x-source: &source
+  - ./resolve:/app/resolve:ro
+  - ./migrations:/app/migrations:ro
+  - ./web/dist:/app/web/dist:ro
+services:
+  api:
+    volumes: *source
+  worker:
+    volumes: *source
+  relay:
+    volumes: *source
+  test:
+    volumes:
+      - ./resolve:/app/resolve:ro
+      - ./migrations:/app/migrations:ro
+      - ./tests:/app/tests:ro
+      - ./pyproject.toml:/app/pyproject.toml:ro

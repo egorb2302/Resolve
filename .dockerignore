@@ -1,0 +1,16 @@
+*
+!alembic.ini
+!migrations/
+!resolve/
+!tests/
+!walkthrough.py
+!pyproject.toml
+!uv.lock
+!web/package.json
+!web/package-lock.json
+!web/*.html
+!web/*.tsx
+!web/*.ts
+!web/*.css
+!web/tsconfig.json
+**/__pycache__/
