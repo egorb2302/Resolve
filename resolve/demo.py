@@ -206,15 +206,15 @@ def create_demo(conn: Connection, *, english: bool = False) -> dict[str, object]
     return {"mode": "demo", "access_token": token, "token_type": "bearer", "expires_at": expires}
 
 
-def lookup(conn: Connection, token: str) -> Principal | None:
+def lookup(conn: Connection, token: str, *, lock: bool = True) -> Principal | None:
     session = db.sessions
     org = db.organizations
-    row = conn.execute(
+    query = (
         sa.select(session.c.organization_id, org.c.expires_at)
         .join(org, org.c.id == session.c.organization_id)
         .where(session.c.token_digest == digest(token))
-        .with_for_update(of=org)
-    ).one_or_none()
+    )
+    row = conn.execute(query.with_for_update(of=org) if lock else query).one_or_none()
     if not row or row.expires_at <= conn.scalar(sa.select(sa.func.clock_timestamp())):
         return None
     member = db.memberships

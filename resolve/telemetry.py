@@ -22,7 +22,21 @@ def p95(samples: list[int]) -> int | None:
     return sorted(samples)[ceil(len(samples) * 0.95) - 1] if samples else None
 
 
+def visible_runs(actor: Principal) -> sa.ColumnElement[bool]:
+    r, d = db.runs.c, db.drafts.c
+    hidden = sa.select(d.run_id).where(
+        d.organization_id == actor.organization_id, ~scoped(db.drafts, actor)
+    )
+    return sa.and_(
+        r.organization_id == actor.organization_id,
+        r.case_id.in_(sa.select(db.cases.c.id).where(scoped(db.cases, actor))),
+        r.id.not_in(hidden),
+    )
+
+
 def trace(conn: sa.Connection, actor: Principal, run_id: UUID) -> Record:
+    if not conn.scalar(sa.select(db.runs.c.id).where(db.runs.c.id == run_id, visible_runs(actor))):
+        raise HTTPException(404, "Run not found")
     run = runs.find(conn, actor, run_id)
     view = runs.view(conn, actor, run_id)
     result = run["result"]
@@ -62,7 +76,7 @@ def trace(conn: sa.Connection, actor: Principal, run_id: UUID) -> Record:
             p.status,
             sa.func.clock_timestamp().label("now"),
         ).where(
-            p.organization_id == actor.organization_id,
+            scoped(db.approvals, actor),
             p.case_id == run["case_id"],
             p.revision == run["revision"],
         )
@@ -95,7 +109,7 @@ def trace(conn: sa.Connection, actor: Principal, run_id: UUID) -> Record:
         graph_ms=graph_ms,
         legacy_timing=any(s["step_elapsed_ms"] is None for s in steps),
         model_ms=model_ms,
-        machine_ms=graph_ms + model_ms,
+        graph_and_model_ms=graph_ms + model_ms,
         approval_wait_ms=wait,
         approval_status=row.status if row else None,
         cost_usd=total([a["cost_estimate"] for a in attempts]),
@@ -122,11 +136,40 @@ def report(conn: sa.Connection, actor: Principal) -> Record:
     c, r, p, x = db.cases.c, db.runs.c, db.approvals.c, db.actions.c
     allowed = sa.select(c.id).where(scoped(db.cases, actor))
     org = actor.organization_id
-    traces = [
-        trace(conn, actor, key)
-        for key in conn.scalars(
-            sa.select(r.id).where(r.organization_id == org, r.case_id.in_(allowed))
+    s, a = db.steps.c, db.analyses.c
+    elapsed = (
+        sa.select(
+            s.run_id, sa.func.sum(sa.func.coalesce(s.step_elapsed_ms, s.duration_ms)).label("ms")
         )
+        .where(s.organization_id == org)
+        .group_by(s.run_id)
+        .subquery()
+    )
+    timings = conn.execute(
+        sa.select(elapsed.c.ms, a.result["model"]["attempts"])
+        .select_from(db.runs)
+        .join(
+            db.analyses,
+            sa.and_(a.organization_id == org, a.case_id == r.case_id, a.revision == r.revision),
+        )
+        .outerjoin(elapsed, elapsed.c.run_id == r.id)
+        .where(visible_runs(actor))
+    )
+    measured = []
+    model_times = []
+    for ms, attempts in timings:
+        latency = sum(call["latency_ms"] for call in attempts or [])
+        if attempts:
+            model_times.append(latency)
+        measured.append(int(ms or 0) + latency)
+    waits = conn.execute(
+        sa.select(p.submitted_at, p.decided_at, p.expires_at, sa.func.now()).where(
+            scoped(db.approvals, actor), p.case_id.in_(allowed)
+        )
+    )
+    approval_ms = [
+        max(0, round((min(end or now, expiry) - start).total_seconds() * 1000))
+        for start, end, expiry, now in waits
     ]
     successes = (
         conn.scalar(
@@ -134,7 +177,7 @@ def report(conn: sa.Connection, actor: Principal) -> Record:
             .select_from(db.approvals)
             .join(db.actions, x.proposal_id == p.proposal_id)
             .where(
-                p.organization_id == org,
+                scoped(db.approvals, actor),
                 x.organization_id == org,
                 p.case_id.in_(allowed),
                 x.state == "completed",
@@ -142,10 +185,10 @@ def report(conn: sa.Connection, actor: Principal) -> Record:
         )
         or 0
     )
-    e, a = db.approval_events.c, db.analyses.c
+    e = db.approval_events.c
     first_submission = (
         sa.select(p.case_id, sa.func.min(p.revision).label("first_revision"))
-        .where(p.organization_id == org, p.case_id.in_(allowed))
+        .where(scoped(db.approvals, actor), p.case_id.in_(allowed))
         .group_by(p.case_id)
         .subquery()
     )
@@ -161,20 +204,25 @@ def report(conn: sa.Connection, actor: Principal) -> Record:
         .join(first_submission, p.case_id == first_submission.c.case_id)
         .where(
             e.organization_id == org,
-            p.organization_id == org,
+            scoped(db.approvals, actor),
             p.case_id.in_(allowed),
             e.kind.in_(["approved", "returned", "rejected"]),
         )
     ).one()
+    hidden = sa.select(r.case_id, r.revision).where(r.organization_id == org, ~visible_runs(actor))
     models = conn.scalars(
-        sa.select(a.result["model"]).where(a.organization_id == org, a.case_id.in_(allowed))
+        sa.select(a.result["model"]["attempts"]).where(
+            a.organization_id == org,
+            a.case_id.in_(allowed),
+            sa.tuple_(a.case_id, a.revision).not_in(hidden),
+        )
     )
     cost = total(
-        [attempt["cost_estimate"] for model in models if model for attempt in model["attempts"]]
+        [attempt["cost_estimate"] for attempts in models if attempts for attempt in attempts]
     )
     return dict(
         simulated=True,
-        runs=len(traces),
+        runs=len(measured),
         completed_cases=successes,
         measured_cost_usd=cost,
         usd_per_completed_case=str(Decimal(cost) / successes)
@@ -183,7 +231,7 @@ def report(conn: sa.Connection, actor: Principal) -> Record:
         first_pass_approved=accepted,
         decided=considered,
         first_pass_rate=accepted / considered if considered else None,
-        machine_p95_ms=p95([t["machine_ms"] for t in traces]),
-        model_p95_ms=p95([t["model_ms"] for t in traces if t["attempts"]]),
-        approval_wait_p95_ms=p95([t["approval_wait_ms"] for t in traces if t["approval_status"]]),
+        graph_and_model_p95_ms=p95(measured),
+        model_p95_ms=p95(model_times),
+        approval_wait_p95_ms=p95(approval_ms),
     )

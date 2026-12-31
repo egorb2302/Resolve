@@ -90,9 +90,9 @@ def quality() -> dict[str, Any]:
             rules_route_hits=routes,
             verified_replays=verified,
             labeled_fields=fields,
-            field_accuracy=correct / fields,
+            field_recall=correct / fields,
             numeric_currency_fields=numbers,
-            numeric_currency_accuracy=correct_numbers / numbers,
+            numeric_currency_recall=correct_numbers / numbers,
         ),
         live_model=None,
     )

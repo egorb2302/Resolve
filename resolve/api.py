@@ -365,7 +365,11 @@ def trace_by_id(trace_id: UUID, conn: Conn, actor: Actor) -> Record:
 
 
 @router.get("/metrics")
-def metrics(conn: Conn, actor: Actor) -> Record:
+def metrics(conn: Conn, credentials: Credential) -> Record:
+    conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    actor = demo.lookup(conn, credentials.credentials, lock=False)
+    if not actor:
+        raise HTTPException(401, "Session missing or expired")
     return telemetry.report(conn, actor)
 
 

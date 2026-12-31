@@ -40,7 +40,7 @@ def test_private_trace_and_decision_metrics(client: TestClient, engine: sa.Engin
     assert marker not in first.text and "hello@" not in first.text and "рублей" not in first.text
     data = first.json()
     assert data["approval_wait_ms"] >= 120000 and data["model_ms"] == 0 and data["cost_usd"] == "0"
-    assert data["machine_ms"] == sum(s["step_elapsed_ms"] for s in data["steps"])
+    assert data["graph_and_model_ms"] == sum(s["step_elapsed_ms"] for s in data["steps"])
     trace = "traces/" + data["trace_id"]
     assert client.get(trace, headers=h).json()["run_id"] == run
     assert client.get("metrics", headers=h).json()["usd_per_completed_case"] is None
@@ -54,7 +54,7 @@ def test_private_trace_and_decision_metrics(client: TestClient, engine: sa.Engin
     assert execute(engine, decision["action"]["id"]) == "completed"
     after = client.get(trace, headers=h)
     assert marker not in after.text and after.json()["approval_status"] == "approved"
-    assert after.json()["machine_ms"] == data["machine_ms"]
+    assert after.json()["graph_and_model_ms"] == data["graph_and_model_ms"]
     report = client.get("metrics", headers=h).json()
     assert report["first_pass_rate"] == 1 and report["completed_cases"] == 1
     assert report["usd_per_completed_case"] == "0" and report["approval_wait_p95_ms"] >= 120000
@@ -160,6 +160,31 @@ def test_return_and_resubmission(client: TestClient) -> None:
     ).is_success
     report = client.get("metrics", headers=h).json()
     assert report["first_pass_rate"] == 0 and report["decided"] == 1
+
+
+def test_transfer_does_not_grant_old_approval(client: TestClient) -> None:
+    h, url, cmd = pending(client)
+    case = url.removesuffix("/approvals")
+    key = client.get(case, headers=h).json()["run_id"]
+    path = f"runs/{key}/trace"
+    trace = "traces/" + client.get(path, headers=h).json()["trace_id"]
+    switch(client, h, "Лидия")
+    assert client.post(
+        url + "/decision", headers=h, json=dict(cmd, decision="return", reason="Review")
+    ).is_success
+    switch(client, h, "Ирина")
+    assert client.post(url + "/revise", headers=h, json=cmd).is_success
+    assert client.post(
+        case + "/edits", headers=h, json={"route": "Support", "fields": {}, "expected_revision": 2}
+    ).is_success
+    assert client.get(path, headers=h).json()["approval_status"] == "superseded"
+    assert client.get("metrics", headers=h).json()["decided"] == 1
+    switch(client, h, "Денис")
+    for link in (path, trace):
+        assert client.get(link, headers=h).status_code == 404
+    report = client.get("metrics", headers=h).json()
+    assert report["decided"] == 0 and report["approval_wait_p95_ms"] is None
+    assert report["runs"] == 0 and report["first_pass_rate"] is None
 
 
 def test_quality(engine: sa.Engine) -> None:
