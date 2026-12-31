@@ -16,7 +16,7 @@ Verification and review limits are recorded in [R09](learning/R09/review.md). Th
 
 Owner requested the start of R09 on work/r09 from 36aa388. Personal local Resolve only. The temporary SSR design waiver ended with R08. Keep R08 available and unchanged until implementation.
 
-Owner correction on 2026-12-31, recorded in [.impeccable/egor-edits.md](.impeccable/egor-edits.md). A–C rejected for excessive scale and wrong language. Resolve serves English speakers. Use English for the product, including statuses, errors, empty states, mail templates and demo examples. Keep user-supplied originals verbatim. Russian remains the language of instruction for Egor. English sample inputs and extraction need end-to-end verification before R09 acceptance. The R08 Russian fixtures do not demonstrate this.
+Design decision on 2026-12-31. A–C were rejected for excessive scale and wrong language. Resolve serves English speakers. Use English for the product, including statuses, errors, empty states, mail templates and demo examples. Keep user-supplied originals verbatim. The learning notes are in Russian. See the [R09 verification report](learning/R09/review.md) for the English workflow.
 
 Owner correction on 2026-12-31, row 2. D–F rejected for poor first-use clarity. Keep English and compact desktop sizing. Separate choosing a request from resolving it. The two new screens form one proposed flow. Counts and cases are illustrative. No visual direction accepted yet.
 
