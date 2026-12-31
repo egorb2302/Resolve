@@ -203,6 +203,13 @@ analyses = Table(
     metadata,
     identifier(),
     owner(),
+    Column("team_id", sa.Uuid),
+    sa.ForeignKeyConstraint(
+        ["organization_id", "team_id"],
+        ["teams.organization_id", "teams.id"],
+        name="fk_analysis_scope",
+        ondelete="CASCADE",
+    ),
     Column("case_id", sa.Uuid, nullable=False),
     Column("revision", sa.Integer, nullable=False),
     Column("input_hash", sa.String(64), nullable=False),

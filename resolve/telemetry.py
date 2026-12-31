@@ -24,6 +24,8 @@ def p95(samples: list[int]) -> int | None:
 
 def visible_runs(actor: Principal) -> sa.ColumnElement[bool]:
     r, d = db.runs.c, db.drafts.c
+    a = db.analyses.c
+    permitted = sa.select(a.case_id, a.revision).where(scoped(db.analyses, actor))
     hidden = sa.select(d.run_id).where(
         d.organization_id == actor.organization_id, ~scoped(db.drafts, actor)
     )
@@ -31,6 +33,7 @@ def visible_runs(actor: Principal) -> sa.ColumnElement[bool]:
         r.organization_id == actor.organization_id,
         r.case_id.in_(sa.select(db.cases.c.id).where(scoped(db.cases, actor))),
         r.id.not_in(hidden),
+        sa.tuple_(r.case_id, r.revision).in_(permitted),
     )
 
 
@@ -188,7 +191,7 @@ def report(conn: sa.Connection, actor: Principal) -> Record:
     e = db.approval_events.c
     first_submission = (
         sa.select(p.case_id, sa.func.min(p.revision).label("first_revision"))
-        .where(scoped(db.approvals, actor), p.case_id.in_(allowed))
+        .where(p.organization_id == org, p.case_id.in_(allowed))
         .group_by(p.case_id)
         .subquery()
     )
@@ -212,7 +215,7 @@ def report(conn: sa.Connection, actor: Principal) -> Record:
     hidden = sa.select(r.case_id, r.revision).where(r.organization_id == org, ~visible_runs(actor))
     models = conn.scalars(
         sa.select(a.result["model"]["attempts"]).where(
-            a.organization_id == org,
+            scoped(db.analyses, actor),
             a.case_id.in_(allowed),
             sa.tuple_(a.case_id, a.revision).not_in(hidden),
         )

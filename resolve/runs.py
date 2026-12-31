@@ -26,7 +26,7 @@ def find(conn: sa.Connection, actor: Principal, run_id: UUID) -> Record:
                     a.revision == r.revision,
                 ),
             )
-            .where(scoped(db.cases, actor), r.id == run_id)
+            .where(scoped(db.cases, actor), scoped(db.analyses, actor), r.id == run_id)
         )
         .mappings()
         .one_or_none()

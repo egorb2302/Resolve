@@ -62,11 +62,12 @@ def live() -> Record:
 
 @router.get("/health/ready")
 def ready(conn: Conn) -> Record:
-    if conn.scalar(sa.text("select version_num from alembic_version")) != "0011":
+    if conn.scalar(sa.text("select version_num from alembic_version")) != "0012":
         raise HTTPException(503, "Schema unavailable")
     conn.execute(sa.select(db.sessions.c.organization_id).limit(0))
     conn.execute(sa.select(db.desk_events.c.id).limit(0))
     conn.execute(sa.select(db.steps.c.step_elapsed_ms).limit(0))
+    conn.execute(sa.select(db.analyses.c.team_id).limit(0))
     conn.execute(sa.text("SELECT thread_id FROM resolve_graph.checkpoints LIMIT 0"))
     conn.execute(sa.text("SELECT thread_id FROM resolve_approval.checkpoints LIMIT 0"))
     return {"ready": True}
@@ -316,7 +317,7 @@ def case_by_id(case_id: UUID, conn: Conn, actor: Actor) -> Record:
             for r in conn.execute(
                 sa.select(db.analyses.c.revision, db.analyses.c.created_at, db.analyses.c.result)
                 .where(
-                    db.analyses.c.organization_id == actor.organization_id,
+                    scoped(db.analyses, actor),
                     db.analyses.c.case_id == case_id,
                 )
                 .order_by(db.analyses.c.revision.desc())

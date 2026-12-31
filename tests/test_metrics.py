@@ -187,6 +187,21 @@ def test_transfer_does_not_grant_old_approval(client: TestClient) -> None:
     assert report["runs"] == 0 and report["first_pass_rate"] is None
 
 
+def test_transfer_before_draft(client: TestClient) -> None:
+    h, paths = operator(client)
+    run = client.post(paths[0], headers=h).json()
+    base = paths[0].split("runs?")[0]
+    assert client.post(
+        base + "edits", headers=h, json={"route": "Support", "fields": {}, "expected_revision": 1}
+    ).is_success
+    switch(client, h, "Денис")
+    assert client.get(base.rstrip("/"), headers=h).is_success
+    for path in ("runs/" + run["id"] + "/trace", "traces/" + run["trace_id"], "runs/" + run["id"]):
+        assert client.get(path, headers=h).status_code == 404
+    summary = client.get("metrics", headers=h).json()
+    assert summary["runs"] == 0 and summary["graph_and_model_p95_ms"] is None
+
+
 def test_quality(engine: sa.Engine) -> None:
     assert telemetry.p95([]) is None and telemetry.p95(list(range(20))) == 18
     report = evaluate.quality()

@@ -215,7 +215,7 @@ Website → FastAPI → Inbox + Outbox in PostgreSQL → Celery / Redis
 | R07 · Очередь и повторы | verified | pending | `eb663f5` · [Ревью](learning/R07/review.md) · [Разбор](learning/R07/index.md) · Фоновый разбор. Остановка воркера после записи лида и повторная доставка проверены в изолированном тесте |
 | R08 · Согласование человеком | verified | pending | `e9ec8b2` · [Ревью](learning/R08/review.md) · [Разбор](learning/R08/index.md) · Локальная CRM, возобновление после перезапуска, сверка и защита от повтора. Тест Edge уточнён в `3b922e5` |
 | R09 · Рабочее место оператора | verified | pending | `ff9ebf6` · [Ревью](learning/R09/review.md) · [Разбор](learning/R09/index.md) · Английский интерфейс, версии, согласование, локальная CRM и восстановление SSE. Тест фильтра уточнён в `1c1623e` |
-| R10 · Трассы, лимиты и качество | verified | pending | `1a709e2` · [Ревью](learning/R10/review.md) · [Разбор](learning/R10/index.md) · Локальные трассы, лимиты и отчёт dev-1 |
+| R10 · Трассы, лимиты и качество | verified | pending | `c986ca1` · [Ревью](learning/R10/review.md) · [Разбор](learning/R10/index.md) · Локальные трассы, лимиты и отчёт dev-1 |
 | R11 · Испытания бизнеса | planned | pending | — |
 | R12 · Портфолио и адаптеры | planned | pending | — |
 

@@ -240,7 +240,7 @@ def scoped(table: sa.Table, actor: Principal) -> sa.ColumnElement[bool]:
         grants.organization_id == actor.organization_id, grants.user_id == actor.user_id
     )
     access: sa.ColumnElement[bool] = table.c.team_id.in_(allowed)
-    if table is db.cases and actor.role == Role.OPERATOR:
+    if (table is db.cases or table is db.analyses) and actor.role == Role.OPERATOR:
         members = db.memberships.c
         triage = sa.exists().where(
             members.organization_id == actor.organization_id,

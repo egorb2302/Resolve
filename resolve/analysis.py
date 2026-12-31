@@ -224,8 +224,19 @@ def store(
         )
     )
     result = dict(data, revision=(last or 0) + 1)
+    c, t = db.cases.c, db.teams.c
+    team = conn.scalar(
+        sa.select(c.team_id).where(c.id == case_id, c.organization_id == actor.organization_id)
+    )
+    if team is None:
+        team = conn.scalar(
+            sa.select(t.id).where(
+                t.organization_id == actor.organization_id, t.name == data["route"]
+            )
+        )
     conn.execute(
         db.analyses.insert().values(
+            team_id=team,
             organization_id=actor.organization_id,
             case_id=case_id,
             revision=result["revision"],
